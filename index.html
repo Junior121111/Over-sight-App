@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>SafeVoice SA</title>
+<style>
+:root{--bg:#f2f6f5;--card:#fff;--ink:#102a2c;--line:#cbdad8;--main:#0b6660;--on:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1b1c;--card:#142627;--ink:#e6f1ef;--line:#2c4647;--main:#63cdc1;--on:#06201e;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}.card{background:var(--card);border:1px solid var(--line);border-radius:.8rem;padding:1rem;margin:.8rem 0;overflow-wrap:anywhere;white-space:pre-line}
+form{white-space:normal}input,select,textarea,button{font:inherit;width:100%;margin:.3rem 0;padding:.6rem;border:1px solid var(--line);border-radius:.5rem;background:var(--card);color:var(--ink)}
+button{background:var(--main);color:var(--on);font-weight:600}nav{display:flex;gap:.4rem}img{max-width:100%}h1{color:var(--main)}
+</style>
+</head>
+<body>
+<main>
+<h1>SafeVoice SA</h1>
+<p class="card">In danger? Call 10111. Anonymous tip by phone: Crime Stop 08600 10111. Don’t include your name or anything that identifies you.</p>
+<nav><button data-v="report">Report</button><button data-v="track">My report</button><button data-v="appeals">Appeals</button><button data-v="desk">Officers</button></nav>
+<p id="msg" role="status"></p>
+
+<section id="report"><form id="rf">
+<select name="kind"><option>Drugs</option><option>Illegal firearm</option><option>Robbery or break-ins</option><option>Violence or abuse</option><option>Wanted suspect</option><option>Police misconduct</option></select>
+<input name="place" placeholder="Street or landmark" required minlength="3" maxlength="200">
+<textarea name="details" rows="5" placeholder="What did you see, and when?" required minlength="10" maxlength="3000"></textarea>
+<label>Photo (optional, never take risks)<input name="photo" type="file" accept="image/*"></label>
+<button>Send report</button>
+</form></section>
+
+<section id="track" hidden><form id="tf">
+<input name="code" placeholder="Reference code" required autocomplete="off">
+<textarea name="more" placeholder="Add information (optional)" maxlength="1000"></textarea>
+<button>Check or send</button></form></section>
+
+<section id="appeals" hidden><p>An appeal is not proof of guilt. Don’t approach anyone.</p><div id="public"></div></section>
+
+<section id="desk" hidden>
+<form id="lf"><input name="email" type="email" placeholder="Email" required><input name="password" type="password" placeholder="Password" required><button>Sign in</button></form>
+<div id="tools" hidden>
+<button id="reload">Refresh</button><button id="out">Sign out</button>
+<form id="af" class="card"><b>New police appeal</b>
+<input name="title" placeholder="Title and case number" required>
+<input name="source" type="url" placeholder="saps.gov.za notice link" required>
+<label>Remove after<input name="ends" type="date" required></label>
+<label>Photo from the notice (no child suspects)<input name="photo" type="file" accept="image/*" required></label>
+<button>Submit for approval</button></form>
+<div id="list"></div></div>
+</section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Paste your Supabase project URL and public "anon" key. Never use the service_role key here.
+const db=supabase.createClient("YOUR_PROJECT_URL","YOUR_ANON_KEY",{auth:{persistSession:false}});
+const $=id=>document.getElementById(id);
+const say=t=>{$("msg").textContent=t;$("msg").scrollIntoView({block:"nearest"})};
+const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.appendChild(e);return e};
+async function rpc(name,args){const{data,error}=await db.rpc(name,args);if(error){say(error.message);throw error}return data}
+// Resizing through a canvas strips GPS and phone details from the photo
+async function clean(file){
+  if(!file||!file.size)return null;
+  const img=await createImageBitmap(file),s=Math.min(1,800/Math.max(img.width,img.height)),c=document.createElement("canvas");
+  c.width=img.width*s;c.height=img.height*s;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL("image/jpeg",.75);
+}
+function onSubmit(id,fn){$(id).onsubmit=async e=>{
+  e.preventDefault();const form=e.target,btn=form.querySelector("button");btn.disabled=true;say("");
+  try{await fn(Object.fromEntries(new FormData(form)),form)}catch(err){say(err.message)}
+  btn.disabled=false;
+}}
+onSubmit("rf",async(v,form)=>{
+  const code=await rpc("submit_report",{p_kind:v.kind,p_place:v.place,p_details:v.details,p_photo:await clean(v.photo)});
+  form.reset();say("Sent. Write down your code: "+code);
+});
+onSubmit("tf",async v=>{
+  if(v.more.trim()){const ok=await rpc("add_followup",{p_code:v.code,p_text:v.more});if(!ok)return say("Code not found.");$("tf").elements.more.value=""}
+  const[r]=await rpc("check_report",{p_code:v.code});
+  say(r?"Status: "+r.status+(r.reply?". Officer: "+r.reply:""):"Code not found.");
+});
+function card(box,title,photo){
+  const c=el("div","",box);c.className="card";el("b",title+"\n",c);
+  if(photo){const i=el("img","",c);i.src=photo;i.alt="Attached photo"}
+  return c;
+}
+function button(parent,label,fn){const b=el("button",label,parent);b.onclick=async()=>{try{await fn()}catch(e){say(e.message)}}}
+async function showPublic(){
+  const rows=await rpc("list_appeals"),box=$("public");box.textContent="";
+  rows.forEach(a=>el("p",a.source,card(box,a.title,a.photo)));
+  if(!rows.length)el("p","No current appeals.",box);
+}
+async function showDesk(){
+  const reports=await rpc("desk_reports"),appeals=await rpc("pending_appeals"),box=$("list");box.textContent="";
+  appeals.forEach(a=>{
+    const c=card(box,(a.approved_by?"Live: ":"Awaiting approval: ")+a.title,a.photo);el("p",a.source,c);
+    if(!a.approved_by)button(c,"Approve",async()=>{await rpc("decide_appeal",{p_id:a.id,p_approve:true});await showDesk()});
+    button(c,"Withdraw",async()=>{await rpc("decide_appeal",{p_id:a.id,p_approve:false});await showDesk()});
+  });
+  reports.forEach(r=>{
+    const late=r.status==="Received"&&Date.now()-new Date(r.created)>1728e5;
+    const c=card(box,(late?"OVERDUE: ":"")+r.kind+", "+new Date(r.created).toLocaleString(),r.photo);
+    el("p",r.place+"\n"+r.details+(r.followup?"\nFollow-up:"+r.followup:""),c);
+    const s=el("select","",c);["Received","Under review","Referred","Closed"].forEach(x=>el("option",x,s));s.value=r.status;
+    const t=el("input","",c);t.value=r.reply;t.placeholder="Reply to reporter";t.maxLength=1000;
+    button(c,"Save",async()=>{await rpc("update_report",{p_id:r.id,p_status:s.value,p_reply:t.value});say("Saved")});
+  });
+}
+onSubmit("lf",async(v,form)=>{
+  const{error}=await db.auth.signInWithPassword(v);if(error)throw error;
+  form.reset();await showDesk();form.hidden=true;$("tools").hidden=false;
+});
+onSubmit("af",async(v,form)=>{
+  await rpc("add_appeal",{p_title:v.title,p_source:v.source,p_photo:await clean(v.photo),p_ends:v.ends});
+  form.reset();await showDesk();say("A second officer must now approve it.");
+});
+$("reload").onclick=()=>showDesk().catch(e=>say(e.message));
+$("out").onclick=async()=>{await db.auth.signOut();$("list").textContent="";$("tools").hidden=true;$("lf").hidden=false};
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  say("");["report","track","appeals","desk"].forEach(v=>$(v).hidden=v!==b.dataset.v);
+  if(b.dataset.v==="appeals")showPublic().catch(e=>say(e.message));
+});
+</script>
+</body>
+</html>
