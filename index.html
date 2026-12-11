@@ -52,7 +52,7 @@ button{background:var(--main);color:var(--on);font-weight:600}nav{display:flex;g
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 // Paste your Supabase project URL and public "anon" key. Never use the service_role key here.
-const db=supabase.createClient("YOUR_PROJECT_URL","YOUR_ANON_KEY",{auth:{persistSession:false}});
+const db=supabase.createClient("bvdbbenmpwxizjzkyiwr.supabase.co.",".sb_publishable_2G0LF01XVr-b2N-Apf_xFA_bik4fSM8",{auth:{persistSession:false}});
 const $=id=>document.getElementById(id);
 const say=t=>{$("msg").textContent=t;$("msg").scrollIntoView({block:"nearest"})};
 const el=(tag,text,parent)=>{const e=document.createElement(tag);e.textContent=text;parent.appendChild(e);return e};
